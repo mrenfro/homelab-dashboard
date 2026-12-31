@@ -1,0 +1,12 @@
+[Unit]
+Description=Pull the latest homelab-dashboard from GitHub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=homelab
+Group=homelab
+Environment=APP_DIR=/opt/homelab-dashboard
+Environment=BRANCH=main
+ExecStart=/bin/bash /opt/homelab-dashboard/deploy/update.sh
