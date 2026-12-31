@@ -17,7 +17,11 @@ const OID = {
 
 export function createRouter(cfg) {
   const configured = Boolean(cfg.host);
-  let prev = null; // { t, rx, tx, index }
+  // Some routers (the ER605 included) only refresh their counters every 10-20 s.
+  // Measure between counter changes so the rate doesn't flip between 0 and a spike.
+  let last = null; // { t, rx, tx, index } when the counters last moved
+  let rate = { rx: null, tx: null };
+  const STALE_MS = 45000;
   const hist = { rx: [], tx: [] };
 
   function session() {
@@ -76,20 +80,27 @@ export function createRouter(cfg) {
 
       const wan = pickWan(interfaces, cfg.wanInterface);
       const now = Date.now();
-      let rxBps = null;
-      let txBps = null;
-      if (wan && prev && prev.index === wan.index) {
-        const dt = (now - prev.t) / 1000;
-        const dRx = wan.rx - prev.rx;
-        const dTx = wan.tx - prev.tx;
-        if (dt > 0 && dRx >= 0n && dTx >= 0n) {
-          rxBps = Number(dRx * 8n) / dt;
-          txBps = Number(dTx * 8n) / dt;
-          push(hist.rx, rxBps);
-          push(hist.tx, txBps);
+      if (wan) {
+        if (!last || last.index !== wan.index) {
+          last = { t: now, rx: wan.rx, tx: wan.tx, index: wan.index };
+          rate = { rx: null, tx: null };
+        } else {
+          const moved = wan.rx !== last.rx || wan.tx !== last.tx;
+          const dt = (now - last.t) / 1000;
+          if (moved || now - last.t > STALE_MS) {
+            const dRx = wan.rx - last.rx;
+            const dTx = wan.tx - last.tx;
+            if (dt > 0 && dRx >= 0n && dTx >= 0n) {
+              rate = { rx: Number(dRx * 8n) / dt, tx: Number(dTx * 8n) / dt };
+              push(hist.rx, rate.rx);
+              push(hist.tx, rate.tx);
+            }
+            last = { t: now, rx: wan.rx, tx: wan.tx, index: wan.index };
+          }
         }
       }
-      if (wan) prev = { t: now, rx: wan.rx, tx: wan.tx, index: wan.index };
+      const rxBps = rate.rx;
+      const txBps = rate.tx;
 
       return {
         name: text(name),
@@ -108,7 +119,7 @@ export function createRouter(cfg) {
 }
 
 function pickWan(ifs, want) {
-  const real = ifs.filter((i) => !/^lo/i.test(i.name));
+  const real = ifs.filter((i) => !/(^|\/)lo$|^lo\b/i.test(i.name));
   if (want) {
     const n = Number(want);
     const hit = Number.isInteger(n)
