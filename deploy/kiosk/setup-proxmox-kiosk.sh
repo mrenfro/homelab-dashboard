@@ -37,6 +37,12 @@ if [[ "${1:-}" == "--remove" ]]; then
   exit 0
 fi
 
+if ! command -v pveversion >/dev/null 2>&1 && [[ "${FORCE:-}" != "1" ]]; then
+  echo "This isn't a Proxmox host. Run it in the Proxmox web UI: click your node, then Shell." >&2
+  echo "(The HDMI screen is plugged into the Proxmox host, not the dashboard VM.)" >&2
+  exit 1
+fi
+
 URL="${1:-}"
 ROTATE="${2:-0}"
 if [[ ! "$URL" =~ ^https?:// ]] || [[ ! "$ROTATE" =~ ^[0-3]$ ]]; then
