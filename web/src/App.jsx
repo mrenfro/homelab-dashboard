@@ -23,11 +23,17 @@ function useStatus() {
   useEffect(() => {
     let timer;
     let alive = true;
+    let firstBuild = null;
     const tick = async () => {
       try {
         const res = await fetch('/api/status', { cache: 'no-store' });
         if (!res.ok) throw new Error(res.statusText);
         const json = await res.json();
+        // a new version was deployed: reload so wall screens pick it up on their own
+        if (json.build && json.build !== 'dev') {
+          if (firstBuild && json.build !== firstBuild) return window.location.reload();
+          firstBuild ||= json.build;
+        }
         if (alive) { setStatus(json); setOffline(false); }
       } catch {
         if (alive) setOffline(true);
@@ -193,6 +199,7 @@ function ProxmoxCard({ s }) {
                 </div>
               )}
             </div>
+            <div className="guests-wrap">
             <table className="guests">
               <thead>
                 <tr><th>ID</th><th>Name</th><th>Type</th><th className="r">CPU</th><th className="r">Memory</th><th className="r">Uptime</th></tr>
@@ -210,6 +217,7 @@ function ProxmoxCard({ s }) {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         ),
       }}

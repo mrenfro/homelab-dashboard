@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { createProxmox } from './collectors/proxmox.js';
@@ -11,6 +12,12 @@ import { createDemoCollectors } from './collectors/demo.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const webDist = path.join(root, '..', 'web', 'dist');
+
+// changes whenever a new web build is deployed; open screens reload when they see it change
+const indexHtml = path.join(webDist, 'index.html');
+const build = fs.existsSync(indexHtml)
+  ? crypto.createHash('sha1').update(fs.readFileSync(indexHtml)).digest('hex').slice(0, 12)
+  : 'dev';
 
 const collectors = config.demo
   ? createDemoCollectors()
@@ -48,7 +55,7 @@ app.disable('x-powered-by');
 app.get('/api/status', (_req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json(
-    JSON.parse(JSON.stringify({ now: Date.now(), demo: config.demo, ...state }, (_k, v) => (typeof v === 'bigint' ? Number(v) : v))),
+    JSON.parse(JSON.stringify({ now: Date.now(), build, demo: config.demo, ...state }, (_k, v) => (typeof v === 'bigint' ? Number(v) : v))),
   );
 });
 

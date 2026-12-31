@@ -46,6 +46,24 @@ that allows network clients. Set `NUT_HOST` to that machine.
 
 **Devices** – `DEVICES=Switch=192.168.0.2, Wi-Fi AP=192.168.0.3, NAS=192.168.0.20`
 
+## Showing it on the rack screen (Proxmox host HDMI)
+
+The touchscreen is plugged into the Proxmox host, which has no desktop. This script adds a
+minimal kiosk to the host: `cage` (a tiny Wayland display) plus Chromium full-screen,
+running as an unprivileged `kiosk` user that logs in automatically on the physical console only.
+It waits for the dashboard VM after a reboot and restarts the browser if it ever closes.
+SSH, the web UI and the other consoles (Ctrl+Alt+F2) are unchanged.
+
+On the **Proxmox host** shell (web UI → your node → Shell), as root:
+
+```bash
+wget -qO /tmp/kiosk.sh https://raw.githubusercontent.com/mrenfro/homelab-dashboard/main/deploy/kiosk/setup-proxmox-kiosk.sh
+bash /tmp/kiosk.sh http://<dashboard-vm-ip>:8080
+```
+
+Undo with `bash /tmp/kiosk.sh --remove`. Open screens reload themselves when a new version
+is deployed, so the kiosk never needs touching.
+
 ## How updates reach the VM
 
 ```
@@ -80,3 +98,4 @@ npm run build       # production build into web/dist
 - `server/` – Express API (`/api/status`) and collectors (`proxmox`, `router`, `ups`, `devices`, `demo`)
 - `web/` – React + Vite frontend
 - `deploy/` – VM setup, update job and systemd units
+- `deploy/kiosk/` – kiosk setup for the Proxmox host's HDMI screen
