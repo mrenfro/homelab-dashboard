@@ -60,14 +60,18 @@ export function createAlerts(cfg, { log = console } = {}) {
     return chain;
   }
 
-  // Track a yes/no condition; call onOn/onOff once it has held for CONFIRM checks.
-  function track(key, isOn, onOn, onOff) {
+  // Track a yes/no condition; call onOn/onOff once it has held for CONFIRM separate readings.
+  // `stamp` is the collector's updatedAt, so the same reading is never counted twice
+  // (evaluate runs after every collector, not just the one that changed).
+  // Everything starts out "normal", so a "back" alert only ever follows a "down" alert.
+  function track(key, stamp, isOn, onOn, onOff) {
     let c = conds.get(key);
     if (!c) {
-      // first reading sets the baseline silently
-      conds.set(key, { active: isOn, count: 0, since: Date.now() });
-      return;
+      c = { active: false, count: 0, since: Date.now(), stamp: null };
+      conds.set(key, c);
     }
+    if (stamp == null || stamp === c.stamp) return;
+    c.stamp = stamp;
     if (isOn === c.active) {
       c.count = 0;
       return;
@@ -94,7 +98,7 @@ export function createAlerts(cfg, { log = console } = {}) {
     // Internet: the ping check is the truth; the WAN link state backs it up
     if (reach?.configured && reach.data) {
       const down = reach.data.up === false || (router?.data?.wan && router.data.wan.up === false);
-      track('internet', down,
+      track('internet', reach.updatedAt, down,
         () => notify({ title: 'Internet is down', message: 'Your home internet stopped responding.', priority: 4, tags: ['warning', 'globe_with_meridians'] }),
         (d) => notify({ title: 'Internet is back', message: `Connection restored after ${dur(d)}.`, priority: 3, tags: ['white_check_mark'] }));
     }
@@ -102,24 +106,24 @@ export function createAlerts(cfg, { log = console } = {}) {
     if (ups?.configured && ups.data) {
       const u = ups.data;
       const left = u.runtime != null ? `, about ${Math.round(u.runtime / 60)} min left` : '';
-      track('ups-battery', Boolean(u.onBattery),
+      track('ups-battery', ups.updatedAt, Boolean(u.onBattery),
         () => notify({ title: 'Power outage: UPS on battery', message: `Running on battery at ${u.charge ?? '?'}%${left}.`, priority: 4, tags: ['zap', 'battery'] }),
         (d) => notify({ title: 'Power restored', message: `UPS back on wall power after ${dur(d)}. Battery ${u.charge ?? '?'}%.`, tags: ['electric_plug'] }));
-      track('ups-low', Boolean(u.lowBattery),
+      track('ups-low', ups.updatedAt, Boolean(u.lowBattery),
         () => notify({ title: 'UPS battery low', message: 'The Proxmox host is shutting down to protect your VMs.', priority: 5, tags: ['rotating_light'] }),
         null);
     }
 
     if (cfg.devices && state.devices?.data?.devices) {
       for (const d of state.devices.data.devices) {
-        track(`dev:${d.host}`, !d.up,
+        track(`dev:${d.host}`, state.devices.updatedAt, !d.up,
           () => notify({ title: `${d.name} is offline`, message: `${d.name} (${d.host}) stopped responding.`, priority: 3, tags: ['red_circle'] }),
           (t) => notify({ title: `${d.name} is back`, message: `${d.name} is online again after ${dur(t)}.`, priority: 2, tags: ['green_circle'] }));
       }
     }
 
     if (state.proxmox?.configured) {
-      track('proxmox', Boolean(state.proxmox.error),
+      track('proxmox', state.proxmox.updatedAt, Boolean(state.proxmox.error),
         () => notify({ title: 'Proxmox not responding', message: state.proxmox.error || 'The dashboard lost contact with Proxmox.', priority: 4, tags: ['warning'] }),
         (d) => notify({ title: 'Proxmox is back', message: `Responding again after ${dur(d)}.`, tags: ['white_check_mark'] }));
     }
