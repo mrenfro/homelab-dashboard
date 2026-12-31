@@ -178,3 +178,25 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .chips li.off { color: var(--muted); }
 .chips__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .chips__val { margin-left: auto; color: var(--muted); font-size: 0.75rem; }
+
+/* ---------- strip: very wide, short screens such as a 7.84" 1280x400 rack display ---------- */
+@media (max-height: 480px) and (min-aspect-ratio: 2/1) {
+  .page--compact { padding: 6px 10px 8px; }
+  .page--compact .top { margin-bottom: 6px; }
+  .page--compact .brand h1 { font-size: 0.95rem; }
+  .page--compact .brand__mark { width: 18px; height: 18px; }
+  .page--compact .clock { font-size: 1rem; }
+  .page--compact .grid { grid-template-columns: 1fr 1fr 1.05fr 1.15fr; grid-template-rows: 1fr; gap: 8px; }
+  .page--compact .card:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .page--compact .card:nth-child(2) { grid-column: 2; grid-row: 1; }
+  .page--compact .card:nth-child(3) { grid-column: 3; grid-row: 1; }
+  .page--compact .card:nth-child(4) { grid-column: 4; grid-row: 1; }
+  .page--compact .big__value { font-size: 1.55rem; }
+  .page--compact .devices li { padding: 4px 0; }
+  .page--compact .devices__name { font-size: 0.8rem; }
+  .page--compact .devices__name small { display: none; }
+  .page--compact .pvec { grid-template-columns: 1fr; gap: 6px; }
+  .page--compact .pvec .meter { margin-top: 4px; }
+  .page--compact .chips { grid-template-columns: 1fr; gap: 0; }
+  .page--compact .chips li { padding: 3px 0; font-size: 0.78rem; }
+}

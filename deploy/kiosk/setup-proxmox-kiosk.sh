@@ -5,6 +5,10 @@
 #   wget -qO /tmp/kiosk.sh https://raw.githubusercontent.com/mrenfro/homelab-dashboard/main/deploy/kiosk/setup-proxmox-kiosk.sh
 #   bash /tmp/kiosk.sh http://192.168.0.50:8080
 #
+# If the picture comes up sideways (some 1280x400 panels report as 400x1280),
+# add a rotation: 1 = 90° clockwise, 2 = 180°, 3 = 270°
+#   bash /tmp/kiosk.sh http://192.168.0.50:8080 1
+#
 # What it does:
 #  - installs cage (a minimal Wayland kiosk display) and Chromium, nothing else
 #  - creates an unprivileged 'kiosk' user that logs in automatically on tty1 only
@@ -34,8 +38,9 @@ if [[ "${1:-}" == "--remove" ]]; then
 fi
 
 URL="${1:-}"
-if [[ ! "$URL" =~ ^https?:// ]]; then
-  echo "Usage: bash $0 http://<dashboard-vm-ip>:8080" >&2
+ROTATE="${2:-0}"
+if [[ ! "$URL" =~ ^https?:// ]] || [[ ! "$ROTATE" =~ ^[0-3]$ ]]; then
+  echo "Usage: bash $0 http://<dashboard-vm-ip>:8080 [rotation 0-3]" >&2
   exit 1
 fi
 
@@ -54,8 +59,9 @@ done
 echo "==> Writing the kiosk launcher"
 cat > "/home/$KIOSK_USER/kiosk.sh" <<EOF
 #!/usr/bin/env bash
-# Started on tty1 by ~/.bash_profile. Edit URL to point somewhere else.
+# Started on tty1 by ~/.bash_profile. Edit these, then: systemctl restart getty@tty1
 URL="$URL"
+ROTATE=$ROTATE   # 0-3, each step turns the picture 90° clockwise
 EOF
 cat >> "/home/$KIOSK_USER/kiosk.sh" <<'EOF'
 while true; do
@@ -64,7 +70,8 @@ while true; do
     curl -fs -o /dev/null --max-time 2 "$URL/api/health" && break
     sleep 2
   done
-  cage -s -- chromium \
+  ROT=(); for ((i = 0; i < ROTATE; i++)); do ROT+=(-r); done
+  cage -s "${ROT[@]}" -- chromium \
     --kiosk "$URL" \
     --ozone-platform=wayland \
     --noerrdialogs --disable-infobars --no-first-run \
@@ -96,6 +103,6 @@ systemctl restart getty@tty1.service
 
 echo
 echo "Done. The HDMI screen should show $URL within a few seconds."
-echo "  Change the address: nano /home/$KIOSK_USER/kiosk.sh  then  systemctl restart getty@tty1"
+echo "  Address/rotation:   nano /home/$KIOSK_USER/kiosk.sh  then  systemctl restart getty@tty1"
 echo "  Host console:       press Ctrl+Alt+F2 on a keyboard plugged into the host"
 echo "  Remove the kiosk:   bash $0 --remove"

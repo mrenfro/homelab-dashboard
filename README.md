@@ -61,6 +61,13 @@ wget -qO /tmp/kiosk.sh https://raw.githubusercontent.com/mrenfro/homelab-dashboa
 bash /tmp/kiosk.sh http://<dashboard-vm-ip>:8080
 ```
 
+If the picture is sideways (some 1280×400 panels report as 400×1280), run it again with a
+rotation: `bash /tmp/kiosk.sh http://<dashboard-vm-ip>:8080 1` (1 = 90°, 2 = 180°, 3 = 270°).
+
+The dashboard picks its layout from the screen shape: a one-row strip on very wide, short
+screens like a 1280×400 rack display, a compact two-row view on 1024×600, and the full layout
+on phones and desktops.
+
 Undo with `bash /tmp/kiosk.sh --remove`. Open screens reload themselves when a new version
 is deployed, so the kiosk never needs touching.
 
