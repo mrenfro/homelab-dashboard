@@ -36,10 +36,13 @@ apt-get install -y nut nut-client nut-server usbutils >/dev/null
 
 echo "==> Writing configuration (originals saved as *.orig)"
 for f in nut.conf ups.conf upsd.conf upsd.users upsmon.conf; do
-  [[ -f /etc/nut/$f && ! -f /etc/nut/$f.orig ]] && cp /etc/nut/$f /etc/nut/$f.orig
+  if [[ -f /etc/nut/$f && ! -f /etc/nut/$f.orig ]]; then
+    cp "/etc/nut/$f" "/etc/nut/$f.orig"
+  fi
 done
 
-MON_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)"
+# (no tr|head pipe here: under pipefail its SIGPIPE ended the script)
+MON_PASS="$(head -c 32 /dev/urandom | sha256sum | cut -c1-24)"
 
 cat > /etc/nut/nut.conf <<'EOF'
 MODE=netserver
