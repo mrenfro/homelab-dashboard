@@ -1,0 +1,11 @@
+[Unit]
+Description=Check GitHub for homelab-dashboard updates every 2 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+RandomizedDelaySec=15s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

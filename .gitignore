@@ -1,0 +1,14 @@
+# Local config and secrets stay on the VM, never in git
+.env
+.env.*
+!.env.example
+
+# Runtime data
+data/
+*.log
+
+# Dependencies and builds
+node_modules/
+dist/
+__pycache__/
+.venv/
