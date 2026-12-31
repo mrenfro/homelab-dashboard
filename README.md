@@ -41,8 +41,15 @@ Put the ID (`root@pam!dashboard`) and the secret in `PROXMOX_TOKEN_ID` and `PROX
 **Router** – In the ER605 web UI: System Tools → SNMP → enable, with a read-only community.
 Set `ROUTER_HOST` and `ROUTER_SNMP_COMMUNITY`. If the wrong port shows as WAN, set `ROUTER_WAN_INTERFACE`.
 
-**UPS** – Whatever the UPS USB cable plugs into (the NAS or Proxmox host) runs a NUT server
-that allows network clients. Set `NUT_HOST` to that machine.
+**UPS** – Whatever the UPS USB cable plugs into runs a NUT server. If that's the Proxmox host,
+run this in its shell (as root); it also shuts the host down cleanly on low battery:
+
+```bash
+wget -qO /tmp/nut.sh https://raw.githubusercontent.com/mrenfro/homelab-dashboard/main/deploy/nut/setup-proxmox-nut.sh
+bash /tmp/nut.sh
+```
+
+Then set `NUT_HOST` to that machine's IP and `NUT_UPS_NAME=ups`.
 
 **Devices** – `DEVICES=Switch=192.168.0.2, Wi-Fi AP=192.168.0.3, NAS=192.168.0.20`
 
@@ -106,3 +113,4 @@ npm run build       # production build into web/dist
 - `web/` – React + Vite frontend
 - `deploy/` – VM setup, update job and systemd units
 - `deploy/kiosk/` – kiosk setup for the Proxmox host's HDMI screen
+- `deploy/nut/` – UPS (NUT server) setup for the Proxmox host
