@@ -47,6 +47,19 @@ function useStatus() {
   return { status, offline };
 }
 
+// Short, wide screens (like a 7" 1024x600 rack display) get a compact no-scroll layout
+function useCompact() {
+  const query = '(max-height: 680px) and (min-width: 760px)';
+  const [compact, setCompact] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setCompact(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return compact;
+}
+
 function useClock() {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -74,10 +87,11 @@ function issues(s) {
 export default function App() {
   const { status, offline } = useStatus();
   const now = useClock();
+  const compact = useCompact();
   const problems = issues(status);
 
   return (
-    <div className="page">
+    <div className={`page${compact ? ' page--compact' : ''}`}>
       <header className="top">
         <div className="brand">
           <svg viewBox="0 0 32 32" className="brand__mark" aria-hidden="true"><path d="M16 2l12 7v14l-12 7-12-7V9z" /></svg>
@@ -100,10 +114,10 @@ export default function App() {
         <RouterCard s={status?.router} />
         <UpsCard s={status?.ups} />
         <DevicesCard s={status?.devices} now={now} />
-        <ProxmoxCard s={status?.proxmox} />
+        <ProxmoxCard s={status?.proxmox} compact={compact} />
       </main>
 
-      {problems.length > 1 && (
+      {problems.length > 1 && !compact && (
         <footer className="issues" aria-live="polite">
           {problems.map((p) => <span key={p}>{p}</span>)}
         </footer>
@@ -168,9 +182,10 @@ function UpsCard({ s }) {
   );
 }
 
-function ProxmoxCard({ s }) {
+function ProxmoxCard({ s, compact }) {
   const d = s?.data;
   const running = d?.guests.filter((g) => g.running).length ?? 0;
+  if (compact) return <ProxmoxCompact s={s} d={d} running={running} />;
   return (
     <Card title="Proxmox" icon={Icon.server} section={s} wide meta={d ? `${running}/${d.guests.length} guests running` : null}>
       {{
@@ -242,6 +257,40 @@ function DevicesCard({ s, now }) {
               </li>
             ))}
           </ul>
+        ),
+      }}
+    </Card>
+  );
+}
+
+function ProxmoxCompact({ s, d, running }) {
+  return (
+    <Card title="Proxmox" icon={Icon.server} section={s} wide meta={d ? `${running}/${d.guests.length} running` : null}>
+      {{
+        unset: <>Set <Env>PROXMOX_URL</Env>, <Env>PROXMOX_TOKEN_ID</Env> and <Env>PROXMOX_TOKEN_SECRET</Env>.</>,
+        body: d && (
+          <div className="pvec">
+            {d.nodes.map((n) => (
+              <div className="pvec__node" key={n.name}>
+                <div className="node__head">
+                  <strong>{n.name}</strong>
+                  <Pill tone={n.online ? 'ok' : 'bad'}>{n.online ? `Up ${duration(n.uptime)}` : 'Offline'}</Pill>
+                </div>
+                <Meter label="CPU" value={n.cpu} />
+                <Meter label="Memory" value={pct(n.memUsed, n.memTotal)} />
+                <Meter label="Disk" value={pct(n.diskUsed, n.diskTotal)} />
+              </div>
+            ))}
+            <ul className="chips">
+              {d.guests.map((g) => (
+                <li key={`${g.node}-${g.id}`} className={g.running ? '' : 'off'}>
+                  <span className={`dot dot--${g.running ? 'ok' : 'idle'}`} />
+                  <span className="chips__name">{g.name}</span>
+                  <span className="chips__val num">{g.running ? `${Math.round(g.cpu)}%` : 'off'}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         ),
       }}
     </Card>
