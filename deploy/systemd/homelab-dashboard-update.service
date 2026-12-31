@@ -10,3 +10,4 @@ Group=homelab
 Environment=APP_DIR=/opt/homelab-dashboard
 Environment=BRANCH=main
 ExecStart=/bin/bash /opt/homelab-dashboard/deploy/update.sh
+TimeoutStartSec=15min

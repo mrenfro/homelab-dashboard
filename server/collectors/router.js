@@ -1,0 +1,139 @@
+// Omada ER605 (or any router) over SNMP v2c: WAN link state, live throughput, uptime.
+// Turn SNMP on in the ER605 under System Tools > SNMP (standalone mode).
+import snmp from 'net-snmp';
+
+const OID = {
+  sysDescr: '1.3.6.1.2.1.1.1.0',
+  sysUpTime: '1.3.6.1.2.1.1.3.0',
+  sysName: '1.3.6.1.2.1.1.5.0',
+  ifDescr: '1.3.6.1.2.1.2.2.1.2',
+  ifOperStatus: '1.3.6.1.2.1.2.2.1.8',
+  ifInOctets: '1.3.6.1.2.1.2.2.1.10',
+  ifOutOctets: '1.3.6.1.2.1.2.2.1.16',
+  ifName: '1.3.6.1.2.1.31.1.1.1.1',
+  ifHCInOctets: '1.3.6.1.2.1.31.1.1.1.6',
+  ifHCOutOctets: '1.3.6.1.2.1.31.1.1.1.10',
+};
+
+export function createRouter(cfg) {
+  const configured = Boolean(cfg.host);
+  let prev = null; // { t, rx, tx, index }
+  const hist = { rx: [], tx: [] };
+
+  function session() {
+    return snmp.createSession(cfg.host, cfg.community, { version: snmp.Version2c, timeout: 3000, retries: 1 });
+  }
+
+  function get(s, oids) {
+    return new Promise((resolve, reject) => {
+      s.get(oids, (err, vbs) => {
+        if (err) return reject(err);
+        resolve(vbs.map((vb) => (snmp.isVarbindError(vb) ? null : vb.value)));
+      });
+    });
+  }
+
+  function walk(s, oid) {
+    return new Promise((resolve) => {
+      const out = new Map();
+      s.subtree(
+        oid,
+        20,
+        (vbs) => {
+          for (const vb of vbs) {
+            if (snmp.isVarbindError(vb)) continue;
+            out.set(Number(vb.oid.split('.').pop()), vb.value);
+          }
+        },
+        () => resolve(out), // a missing table just comes back empty
+      );
+    });
+  }
+
+  async function poll() {
+    const s = session();
+    try {
+      // system info is nice to have; a router that hides it still reports traffic
+      const [descr, uptimeTicks, name] = await get(s, [OID.sysDescr, OID.sysUpTime, OID.sysName]).catch((e) => {
+        if (/timed? ?out/i.test(e?.message || e?.name || '')) throw new Error(`No SNMP reply from ${cfg.host}. Is SNMP on and the community right?`);
+        return [null, null, null];
+      });
+      const [ifDescr, ifName, ifOper, hcIn, hcOut] = await Promise.all([
+        walk(s, OID.ifDescr), walk(s, OID.ifName), walk(s, OID.ifOperStatus), walk(s, OID.ifHCInOctets), walk(s, OID.ifHCOutOctets),
+      ]);
+      const useHC = hcIn.size > 0;
+      const inOct = useHC ? hcIn : await walk(s, OID.ifInOctets);
+      const outOct = useHC ? hcOut : await walk(s, OID.ifOutOctets);
+
+      const interfaces = [...ifDescr.keys()].map((index) => ({
+        index,
+        name: text(ifName.get(index)) || text(ifDescr.get(index)) || `if${index}`,
+        descr: text(ifDescr.get(index)),
+        up: ifOper.get(index) === 1,
+        rx: toBig(inOct.get(index)),
+        tx: toBig(outOct.get(index)),
+      }));
+
+      const wan = pickWan(interfaces, cfg.wanInterface);
+      const now = Date.now();
+      let rxBps = null;
+      let txBps = null;
+      if (wan && prev && prev.index === wan.index) {
+        const dt = (now - prev.t) / 1000;
+        const dRx = wan.rx - prev.rx;
+        const dTx = wan.tx - prev.tx;
+        if (dt > 0 && dRx >= 0n && dTx >= 0n) {
+          rxBps = Number(dRx * 8n) / dt;
+          txBps = Number(dTx * 8n) / dt;
+          push(hist.rx, rxBps);
+          push(hist.tx, txBps);
+        }
+      }
+      if (wan) prev = { t: now, rx: wan.rx, tx: wan.tx, index: wan.index };
+
+      return {
+        name: text(name),
+        model: text(descr),
+        uptime: uptimeTicks == null ? null : Math.floor(Number(uptimeTicks) / 100),
+        wan: wan ? { name: wan.name, index: wan.index, up: wan.up, rxBps, txBps } : null,
+        history: { rx: [...hist.rx], tx: [...hist.tx] },
+        interfaces: interfaces.map(({ index, name: n, up }) => ({ index, name: n, up })),
+      };
+    } finally {
+      s.close();
+    }
+  }
+
+  return { key: 'router', title: 'Router', configured, intervalMs: cfg.intervalMs, poll };
+}
+
+function pickWan(ifs, want) {
+  const real = ifs.filter((i) => !/^lo/i.test(i.name));
+  if (want) {
+    const n = Number(want);
+    const hit = Number.isInteger(n)
+      ? real.find((i) => i.index === n)
+      : real.find((i) => i.name.toLowerCase() === want.toLowerCase() || i.descr.toLowerCase() === want.toLowerCase());
+    if (hit) return hit;
+  }
+  const named = real.filter((i) => /wan/i.test(i.name) || /wan/i.test(i.descr));
+  if (named.length) return named.find((i) => i.up) || named[0];
+  // fall back to the busiest interface that is up
+  return [...real].filter((i) => i.up).sort((a, b) => (b.rx + b.tx > a.rx + a.tx ? 1 : -1))[0] || null;
+}
+
+function push(arr, v) {
+  arr.push(Math.round(v));
+  if (arr.length > 60) arr.shift();
+}
+
+function text(v) {
+  if (v == null) return '';
+  return Buffer.isBuffer(v) ? v.toString('utf8').replace(/\0/g, '').trim() : String(v);
+}
+
+function toBig(v) {
+  if (v == null) return 0n;
+  if (Buffer.isBuffer(v)) return v.length ? BigInt(`0x${v.toString('hex')}`) : 0n;
+  return BigInt(v);
+}

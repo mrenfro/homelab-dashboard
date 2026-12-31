@@ -6,6 +6,7 @@
 # Runtime data
 data/
 *.log
+.deployed-sha
 
 # Dependencies and builds
 node_modules/

@@ -1,0 +1,18 @@
+[Unit]
+Description=Homelab dashboard
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=homelab
+Group=homelab
+WorkingDirectory=/opt/homelab-dashboard
+Environment=NODE_ENV=production
+EnvironmentFile=-/opt/homelab-dashboard/.env
+ExecStart=/usr/bin/node server/index.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

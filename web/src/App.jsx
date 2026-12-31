@@ -1,0 +1,241 @@
+import { useEffect, useState } from 'react';
+import { Card, Meter, Sparkline, Big, Pill, Env } from './ui.jsx';
+import { bytes, bits, duration, ago, pct } from './format.js';
+
+const POLL_MS = 3000;
+
+const Icon = {
+  router: (
+    <svg viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 16.5h.01M11 16.5h.01M8 9a6 6 0 0 1 8 0M5.5 6.5a9.5 9.5 0 0 1 13 0" /></svg>
+  ),
+  power: <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>,
+  server: (
+    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 7.5h.01M7 16.5h.01" /></svg>
+  ),
+  net: (
+    <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5" rx="1" /><rect x="2" y="17" width="6" height="5" rx="1" /><rect x="16" y="17" width="6" height="5" rx="1" /><path d="M12 7v5M5 17v-3h14v3" /></svg>
+  ),
+};
+
+function useStatus() {
+  const [status, setStatus] = useState(null);
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    let timer;
+    let alive = true;
+    const tick = async () => {
+      try {
+        const res = await fetch('/api/status', { cache: 'no-store' });
+        if (!res.ok) throw new Error(res.statusText);
+        const json = await res.json();
+        if (alive) { setStatus(json); setOffline(false); }
+      } catch {
+        if (alive) setOffline(true);
+      } finally {
+        if (alive) timer = setTimeout(tick, POLL_MS);
+      }
+    };
+    tick();
+    return () => { alive = false; clearTimeout(timer); };
+  }, []);
+  return { status, offline };
+}
+
+function useClock() {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+function issues(s) {
+  if (!s) return [];
+  const out = [];
+  for (const key of ['router', 'ups', 'proxmox', 'devices']) {
+    const sec = s[key];
+    if (sec?.configured && sec.error) out.push(`${sec.title}: no data`);
+  }
+  if (s.router?.data?.wan && !s.router.data.wan.up) out.push('Internet is down');
+  if (s.ups?.data?.onBattery) out.push('UPS on battery');
+  if (s.ups?.data?.lowBattery) out.push('UPS battery low');
+  for (const d of s.devices?.data?.devices || []) if (!d.up) out.push(`${d.name} offline`);
+  for (const n of s.proxmox?.data?.nodes || []) if (!n.online) out.push(`${n.name} offline`);
+  return out;
+}
+
+export default function App() {
+  const { status, offline } = useStatus();
+  const now = useClock();
+  const problems = issues(status);
+
+  return (
+    <div className="page">
+      <header className="top">
+        <div className="brand">
+          <svg viewBox="0 0 32 32" className="brand__mark" aria-hidden="true"><path d="M16 2l12 7v14l-12 7-12-7V9z" /></svg>
+          <h1>Homelab</h1>
+          {status?.demo && <Pill tone="warn">Demo data</Pill>}
+        </div>
+        <div className="top__right">
+          {offline ? (
+            <Pill tone="bad">Dashboard server unreachable</Pill>
+          ) : problems.length ? (
+            <Pill tone="warn" title={problems.join('\n')}>{problems.length === 1 ? problems[0] : `${problems.length} issues`}</Pill>
+          ) : status ? (
+            <Pill tone="ok">All systems normal</Pill>
+          ) : null}
+          <time className="clock num">{new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+        </div>
+      </header>
+
+      <main className="grid">
+        <RouterCard s={status?.router} />
+        <UpsCard s={status?.ups} />
+        <DevicesCard s={status?.devices} now={now} />
+        <ProxmoxCard s={status?.proxmox} />
+      </main>
+
+      {problems.length > 1 && (
+        <footer className="issues" aria-live="polite">
+          {problems.map((p) => <span key={p}>{p}</span>)}
+        </footer>
+      )}
+    </div>
+  );
+}
+
+function RouterCard({ s }) {
+  const d = s?.data;
+  const rx = bits(d?.wan?.rxBps);
+  const tx = bits(d?.wan?.txBps);
+  return (
+    <Card title="Internet" icon={Icon.router} section={s} meta={d?.name}>
+      {{
+        unset: <>Set <Env>ROUTER_HOST</Env> and turn on SNMP in the ER605 (System Tools → SNMP).</>,
+        body: d && (
+          <div className="router">
+            <div className="router__status">
+              {d.wan ? (
+                <Pill tone={d.wan.up ? 'ok' : 'bad'}>{d.wan.up ? 'WAN up' : 'WAN down'} · {d.wan.name}</Pill>
+              ) : (
+                <Pill tone="warn">WAN port not found — set ROUTER_WAN_INTERFACE</Pill>
+              )}
+              <span className="muted">Up {duration(d.uptime)}</span>
+            </div>
+            <div className="router__nums">
+              <Big value={rx.value} unit={rx.unit} label="Download" tone="rx" />
+              <Big value={tx.value} unit={tx.unit} label="Upload" tone="tx" />
+            </div>
+            <Sparkline series={[{ name: 'rx', tone: 'rx', values: d.history.rx }, { name: 'tx', tone: 'tx', values: d.history.tx }]} />
+          </div>
+        ),
+      }}
+    </Card>
+  );
+}
+
+function UpsCard({ s }) {
+  const d = s?.data;
+  const tone = d?.lowBattery ? 'bad' : d?.onBattery ? 'warn' : 'ok';
+  const watts = d?.nominalWatts && d?.load != null ? Math.round((d.nominalWatts * d.load) / 100) : null;
+  return (
+    <Card title="Power" icon={Icon.power} section={s} meta={d?.model}>
+      {{
+        unset: <>Set <Env>NUT_HOST</Env> to the machine the UPS USB cable is plugged into (running a NUT server).</>,
+        body: d && (
+          <div className="ups">
+            <div className="ups__status">
+              {d.status.map((st) => <Pill key={st} tone={tone}>{st}</Pill>)}
+            </div>
+            <div className="ups__nums">
+              <Big value={d.charge ?? '–'} unit="%" label="Battery" tone={tone === 'ok' ? undefined : tone} />
+              <Big value={d.runtime != null ? Math.round(d.runtime / 60) : '–'} unit="min" label="Runtime" />
+            </div>
+            <Meter label="Load" value={d.load} detail={watts != null ? `≈ ${watts} W of ${d.nominalWatts} W` : null} />
+            {d.inputVoltage != null && <div className="muted small num">Input {d.inputVoltage} V</div>}
+          </div>
+        ),
+      }}
+    </Card>
+  );
+}
+
+function ProxmoxCard({ s }) {
+  const d = s?.data;
+  const running = d?.guests.filter((g) => g.running).length ?? 0;
+  return (
+    <Card title="Proxmox" icon={Icon.server} section={s} wide meta={d ? `${running}/${d.guests.length} guests running` : null}>
+      {{
+        unset: <>Set <Env>PROXMOX_URL</Env>, <Env>PROXMOX_TOKEN_ID</Env> and <Env>PROXMOX_TOKEN_SECRET</Env> (a read-only API token).</>,
+        body: d && (
+          <div className="pve">
+            <div className="pve__nodes">
+              {d.nodes.map((n) => (
+                <div className="node" key={n.name}>
+                  <div className="node__head">
+                    <strong>{n.name}</strong>
+                    <Pill tone={n.online ? 'ok' : 'bad'}>{n.online ? `Up ${duration(n.uptime)}` : 'Offline'}</Pill>
+                  </div>
+                  <Meter label={`CPU · ${n.cores} cores`} value={n.cpu} />
+                  <Sparkline series={[{ name: 'cpu', tone: 'accent', values: n.cpuHistory }]} height={36} max={100} />
+                  <Meter label="Memory" value={pct(n.memUsed, n.memTotal)} detail={`${bytes(n.memUsed)} / ${bytes(n.memTotal)}`} />
+                  <Meter label="Root disk" value={pct(n.diskUsed, n.diskTotal)} detail={`${bytes(n.diskUsed)} / ${bytes(n.diskTotal)}`} />
+                </div>
+              ))}
+              {d.storage.length > 0 && (
+                <div className="storage">
+                  <h3>Storage</h3>
+                  {d.storage.map((st) => (
+                    <Meter key={`${st.node}-${st.name}`} label={st.name} value={pct(st.used, st.total)} detail={`${bytes(st.used)} / ${bytes(st.total)}`} />
+                  ))}
+                </div>
+              )}
+            </div>
+            <table className="guests">
+              <thead>
+                <tr><th>ID</th><th>Name</th><th>Type</th><th className="r">CPU</th><th className="r">Memory</th><th className="r">Uptime</th></tr>
+              </thead>
+              <tbody>
+                {d.guests.map((g) => (
+                  <tr key={`${g.node}-${g.id}`} className={g.running ? '' : 'off'}>
+                    <td className="num muted">{g.id}</td>
+                    <td><span className={`dot dot--${g.running ? 'ok' : 'idle'}`} /> {g.name}</td>
+                    <td className="muted">{g.kind}</td>
+                    <td className="r num">{g.running ? `${g.cpu.toFixed(1)}%` : '–'}</td>
+                    <td className="r num">{g.running ? `${bytes(g.memUsed)} / ${bytes(g.memTotal)}` : bytes(g.memTotal)}</td>
+                    <td className="r num muted">{g.running ? duration(g.uptime) : g.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ),
+      }}
+    </Card>
+  );
+}
+
+function DevicesCard({ s, now }) {
+  const list = s?.data?.devices || [];
+  const up = list.filter((d) => d.up).length;
+  return (
+    <Card title="Network" icon={Icon.net} section={s} meta={list.length ? `${up}/${list.length} online` : null}>
+      {{
+        unset: <>List devices in <Env>DEVICES</Env>, like <Env>Switch=192.168.0.2, NAS=192.168.0.20</Env>.</>,
+        body: (
+          <ul className="devices">
+            {list.map((d) => (
+              <li key={d.host} className={d.up ? '' : 'down'}>
+                <span className={`dot dot--${d.up ? 'ok' : 'bad'}`} />
+                <span className="devices__name">{d.name}<small className="muted num">{d.host}</small></span>
+                <span className="devices__val num">{d.up ? `${d.latencyMs} ms` : `seen ${ago(d.lastSeen, now)}`}</span>
+              </li>
+            ))}
+          </ul>
+        ),
+      }}
+    </Card>
+  );
+}

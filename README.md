@@ -1,17 +1,18 @@
 # homelab-dashboard
 
-Personal home lab rack dashboard: router, Wi-Fi, switch, servers, NAS and UPS at a glance.
+Personal home lab rack dashboard: internet and router, UPS power, network devices
+and Proxmox at a glance. Node backend polls the devices; React frontend shows it.
 
-## How updates reach the VM
+| Card | Source | Shows |
+|---|---|---|
+| Internet | Omada ER605 over SNMP | WAN up/down, live download/upload, history, uptime |
+| Power | UPS through a NUT server | Status, battery %, runtime, load in % and watts |
+| Network | `ping` from the VM | Each device up/down, latency, last seen |
+| Proxmox | Proxmox API token (read-only) | Host CPU/RAM/disk, storage, every VM and container |
 
-```
-Claude / you  --push-->  GitHub (main)  <--pull every 2 min--  Ubuntu VM (Proxmox)
-```
+Every card is optional. Anything not configured shows what to set.
 
-The VM pulls from GitHub on a systemd timer, so nothing on the home network
-has to be reachable from the internet.
-
-### One-time setup on the VM
+## Setup on the VM
 
 ```bash
 sudo apt-get install -y git
@@ -19,21 +20,63 @@ sudo git clone https://github.com/mrenfro/homelab-dashboard.git /opt/homelab-das
 sudo bash /opt/homelab-dashboard/deploy/setup-vm.sh
 ```
 
-### Day to day
+The script installs Node.js 24, builds the app, starts it on port **8080** and
+turns on auto-updates. Run it again any time; it skips what's already done.
+Then open `http://<vm-ip>:8080`.
+
+## Settings (`/opt/homelab-dashboard/.env`)
+
+```bash
+sudo nano /opt/homelab-dashboard/.env
+sudo systemctl restart homelab-dashboard
+```
+
+`.env` stays on the VM and is never committed (this repo is public).
+See `.env.example` for every option.
+
+**Proxmox** – Datacenter → Permissions → API Tokens → Add (for example `root@pam`, ID `dashboard`).
+Untick *Privilege Separation*, or add a permission for the token with role `PVEAuditor` on `/`.
+Put the ID (`root@pam!dashboard`) and the secret in `PROXMOX_TOKEN_ID` and `PROXMOX_TOKEN_SECRET`.
+
+**Router** – In the ER605 web UI: System Tools → SNMP → enable, with a read-only community.
+Set `ROUTER_HOST` and `ROUTER_SNMP_COMMUNITY`. If the wrong port shows as WAN, set `ROUTER_WAN_INTERFACE`.
+
+**UPS** – Whatever the UPS USB cable plugs into (the NAS or Proxmox host) runs a NUT server
+that allows network clients. Set `NUT_HOST` to that machine.
+
+**Devices** – `DEVICES=Switch=192.168.0.2, Wi-Fi AP=192.168.0.3, NAS=192.168.0.20`
+
+## How updates reach the VM
+
+```
+Claude / you  --push-->  GitHub (main)  <--pull every 2 min--  Ubuntu VM (Proxmox)
+```
+
+A systemd timer fetches `main`; when there's a new commit it runs `npm ci`, builds the
+web app and restarts the dashboard. If a build fails, the next run tries again.
+Nothing on the home network has to be reachable from the internet.
 
 | Task | Command |
 |---|---|
-| See when it last checked | `systemctl list-timers homelab-dashboard-update.timer` |
-| Read update logs | `journalctl -u homelab-dashboard-update -n 50` |
+| Dashboard logs | `journalctl -u homelab-dashboard -f` |
+| Update logs | `journalctl -u homelab-dashboard-update -n 50` |
 | Pull right now | `sudo systemctl start homelab-dashboard-update` |
 | Which commit is running | `git -C /opt/homelab-dashboard log -1 --oneline` |
 
-Make code changes through GitHub, not on the VM: each update resets tracked
-files to match `main`. Local-only files such as `.env` and `data/` are kept.
+Make code changes through GitHub, not on the VM: each update resets tracked files to
+match `main`. Local-only files such as `.env` and `data/` are kept.
 
-## Files
+## Developing
 
-- `deploy/setup-vm.sh` – one-time VM setup (service user, clone, timer)
-- `deploy/update.sh` – fetches `main` and applies new commits
-- `deploy/post-update.sh` – build and restart steps after each update
-- `deploy/systemd/` – the update service and timer
+```bash
+npm install
+npm run demo        # API with fake data on :8080
+npm run dev:web     # Vite dev server, proxies /api to :8080
+npm run build       # production build into web/dist
+```
+
+## Layout
+
+- `server/` – Express API (`/api/status`) and collectors (`proxmox`, `router`, `ups`, `devices`, `demo`)
+- `web/` – React + Vite frontend
+- `deploy/` – VM setup, update job and systemd units
