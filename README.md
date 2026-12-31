@@ -9,6 +9,25 @@ and Proxmox at a glance. Node backend polls the devices; React frontend shows it
 | Power | UPS through a NUT server | Status, battery %, runtime, load in % and watts |
 | Network | `ping` from the VM | Each device up/down, latency, last seen |
 | Proxmox | Proxmox API token (read-only) | Host CPU/RAM/disk, storage, every VM and container |
+| Home | Home Assistant REST API | TVs (on/off, app) and washer/dryer status |
+
+Plus: the Internet card pings public servers to tell a real outage from a link that's merely up,
+and counts devices connected to your network (from the router's ARP table).
+
+### Phone alerts
+
+Alerts go through [ntfy](https://ntfy.sh): install the app, subscribe to a long random topic name,
+and put the same name in `NTFY_TOPIC`. You'll get a message when:
+
+- the internet goes down / comes back (with how long it was out)
+- the UPS switches to battery, power returns, or the battery runs low
+- a device in `DEVICES` goes offline / comes back
+- Proxmox stops responding
+- the washer or dryer finishes (entities in `ALERT_DONE_ENTITIES`)
+
+A change has to show up on two checks in a row before it alerts, so blips don't spam you.
+Alerts that can't be sent during an outage are held and delivered, in order, once the
+internet is back. Test with `curl -X POST http://<vm-ip>:8080/api/alerts/test`.
 
 Every card is optional. Anything not configured shows what to set.
 

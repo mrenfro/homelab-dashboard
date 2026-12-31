@@ -15,6 +15,10 @@ const Icon = {
   net: (
     <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5" rx="1" /><rect x="2" y="17" width="6" height="5" rx="1" /><rect x="16" y="17" width="6" height="5" rx="1" /><path d="M12 7v5M5 17v-3h14v3" /></svg>
   ),
+  home: <svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></svg>,
+  tv: <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2" /><path d="M8 21h8M12 17v4" /></svg>,
+  laundry: <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2" /><circle cx="12" cy="13" r="4.5" /><path d="M8 6.5h.01M11 6.5h.01" /></svg>,
+  other: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /></svg>,
 };
 
 function useStatus() {
@@ -72,11 +76,12 @@ function useClock() {
 function issues(s) {
   if (!s) return [];
   const out = [];
-  for (const key of ['router', 'ups', 'proxmox', 'devices']) {
+  for (const key of ['router', 'ups', 'proxmox', 'devices', 'homeassistant']) {
     const sec = s[key];
     if (sec?.configured && sec.error) out.push(`${sec.title}: no data`);
   }
-  if (s.router?.data?.wan && !s.router.data.wan.up) out.push('Internet is down');
+  if (s.router?.data?.wan && !s.router.data.wan.up) out.push('WAN link down');
+  else if (s.reach?.data && !s.reach.data.up) out.push('Internet unreachable');
   if (s.ups?.data?.onBattery) out.push('UPS on battery');
   if (s.ups?.data?.lowBattery) out.push('UPS battery low');
   for (const d of s.devices?.data?.devices || []) if (!d.up) out.push(`${d.name} offline`);
@@ -111,10 +116,11 @@ export default function App() {
       </header>
 
       <main className="grid">
-        <RouterCard s={status?.router} />
+        <RouterCard s={status?.router} reach={status?.reach} />
         <UpsCard s={status?.ups} />
         <DevicesCard s={status?.devices} now={now} />
         <ProxmoxCard s={status?.proxmox} compact={compact} />
+        <HomeCard s={status?.homeassistant} />
       </main>
 
       {problems.length > 1 && !compact && (
@@ -126,8 +132,9 @@ export default function App() {
   );
 }
 
-function RouterCard({ s }) {
+function RouterCard({ s, reach }) {
   const d = s?.data;
+  const r = reach?.data;
   const rx = bits(d?.wan?.rxBps);
   const tx = bits(d?.wan?.txBps);
   return (
@@ -142,6 +149,9 @@ function RouterCard({ s }) {
               ) : (
                 <Pill tone="warn">WAN port not found — set ROUTER_WAN_INTERFACE</Pill>
               )}
+              {r && (r.up
+                ? <Pill tone="ok">Online · {Math.round(r.latencyMs)} ms</Pill>
+                : <Pill tone="bad">No internet</Pill>)}
               <span className="muted">Up {duration(d.uptime)}</span>
             </div>
             <div className="router__nums">
@@ -149,6 +159,9 @@ function RouterCard({ s }) {
               <Big value={tx.value} unit={tx.unit} label="Upload" tone="tx" />
             </div>
             <Sparkline series={[{ name: 'rx', tone: 'rx', values: d.history.rx }, { name: 'tx', tone: 'tx', values: d.history.tx }]} />
+            {d.clients != null && (
+              <div className="router__foot"><span className="num">{d.clients}</span> devices connected</div>
+            )}
           </div>
         ),
       }}
@@ -291,6 +304,34 @@ function ProxmoxCompact({ s, d, running }) {
               ))}
             </ul>
           </div>
+        ),
+      }}
+    </Card>
+  );
+}
+
+function HomeCard({ s }) {
+  const list = s?.data?.entities || [];
+  const on = list.filter((e) => e.active).length;
+  return (
+    <Card title="Home" icon={Icon.home} section={s} meta={list.length ? `${on} active` : null}>
+      {{
+        unset: <>Set <Env>HA_URL</Env> and <Env>HA_TOKEN</Env> once the Home Assistant VM is running.</>,
+        body: list.length ? (
+          <ul className="ha">
+            {list.map((e) => (
+              <li key={e.id} className={e.active ? 'on' : ''}>
+                <span className="ha__icon" aria-hidden="true">{Icon[e.kind] || Icon.other}</span>
+                <span className="ha__name">
+                  {e.name}
+                  {e.detail && <small className="muted">{e.detail}</small>}
+                </span>
+                <Pill tone={e.active ? 'ok' : 'idle'}>{e.label}</Pill>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="notice">Connected. No TVs or washer/dryer found yet. List entities in <Env>HA_ENTITIES</Env>.</div>
         ),
       }}
     </Card>

@@ -8,7 +8,10 @@ import { createProxmox } from './collectors/proxmox.js';
 import { createRouter } from './collectors/router.js';
 import { createUps } from './collectors/ups.js';
 import { createDevices } from './collectors/devices.js';
+import { createReach } from './collectors/reach.js';
+import { createHomeAssistant } from './collectors/homeassistant.js';
 import { createDemoCollectors } from './collectors/demo.js';
+import { createAlerts } from './alerts.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const webDist = path.join(root, '..', 'web', 'dist');
@@ -21,7 +24,17 @@ const build = fs.existsSync(indexHtml)
 
 const collectors = config.demo
   ? createDemoCollectors()
-  : [createProxmox(config.proxmox), createRouter(config.router), createUps(config.ups), createDevices(config.devices)];
+  : [
+      createProxmox(config.proxmox),
+      createRouter(config.router),
+      createReach(config.reach),
+      createUps(config.ups),
+      createDevices(config.devices),
+      createHomeAssistant(config.homeassistant),
+    ];
+
+const alerts = createAlerts(config.demo ? { ...config.alerts, ntfyTopic: '' } : config.alerts);
+alerts.start();
 
 // latest result per collector
 const state = Object.fromEntries(
@@ -42,6 +55,11 @@ function schedule(c) {
       console.warn(`[${c.key}] ${s.error}`);
     } finally {
       s.updatedAt = Date.now();
+      try {
+        alerts.evaluate(state);
+      } catch (err) {
+        console.warn(`[alerts] ${err.message}`);
+      }
       setTimeout(run, c.intervalMs);
     }
   };
@@ -55,11 +73,22 @@ app.disable('x-powered-by');
 app.get('/api/status', (_req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json(
-    JSON.parse(JSON.stringify({ now: Date.now(), build, demo: config.demo, ...state }, (_k, v) => (typeof v === 'bigint' ? Number(v) : v))),
+    JSON.parse(
+      JSON.stringify(
+        { now: Date.now(), build, demo: config.demo, alerts: { enabled: alerts.enabled, queued: alerts.queued() }, ...state },
+        (_k, v) => (typeof v === 'bigint' ? Number(v) : v),
+      ),
+    ),
   );
 });
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
+
+// Send a test notification: curl -X POST http://<vm-ip>:8080/api/alerts/test
+app.post('/api/alerts/test', async (_req, res) => {
+  const r = await alerts.test();
+  res.status(r.ok ? 200 : 502).json(r);
+});
 
 if (fs.existsSync(webDist)) {
   app.use(express.static(webDist, { maxAge: '1h', index: false }));

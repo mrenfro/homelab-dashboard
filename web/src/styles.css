@@ -44,7 +44,10 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .card--wide { grid-column: 1 / -1; }
 @media (min-width: 900px) {
   .grid { grid-template-columns: 1fr 1fr 1fr; }
+  .card--wide { grid-column: span 2; }
 }
+.card { container-type: inline-size; }
+
 .pve > * { min-width: 0; }
 .guests-wrap { overflow-x: auto; }
 
@@ -102,6 +105,17 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 /* router */
 .router__status, .ups__status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .router__nums, .ups__nums { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+.router__foot { margin-top: 10px; color: var(--muted); font-size: 0.85rem; }
+.router__foot .num { color: var(--text); font-weight: 600; font-size: 1rem; margin-right: 4px; }
+
+/* home assistant */
+.ha { list-style: none; margin: 0; padding: 0; }
+.ha li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid #18222d; }
+.ha li:last-child { border-bottom: 0; }
+.ha__icon svg { width: 20px; height: 20px; display: block; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ha li.on .ha__icon svg { stroke: var(--accent); }
+.ha__name { display: flex; flex-direction: column; min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ha__name small { font-size: 0.75rem; }
 
 /* proxmox */
 .pve { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 28px; }
@@ -147,7 +161,14 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .page--compact .card:nth-child(1) { grid-column: 1; grid-row: 1; }
 .page--compact .card:nth-child(2) { grid-column: 2; grid-row: 1; }
 .page--compact .card:nth-child(3) { grid-column: 3; grid-row: 1 / span 2; }
-.page--compact .card:nth-child(4) { grid-column: 1 / span 2; grid-row: 2; }
+.page--compact .card:nth-child(4) { grid-column: 1; grid-row: 2; }
+.page--compact .card:nth-child(5) { grid-column: 2; grid-row: 2; }
+.page--compact .router__foot { margin-top: 4px; font-size: 0.72rem; }
+.page--compact .router__foot .num { font-size: 0.85rem; }
+.page--compact .ha li { padding: 4px 0; gap: 8px; }
+.page--compact .ha__name { font-size: 0.8rem; }
+.page--compact .ha__name small { font-size: 0.66rem; }
+.page--compact .ha__icon svg { width: 16px; height: 16px; }
 .page--compact .card__head { margin-bottom: 6px; gap: 8px; }
 .page--compact .card__head h2 { font-size: 0.75rem; }
 .page--compact .card__icon svg { width: 16px; height: 16px; }
@@ -186,11 +207,14 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
   .page--compact .brand h1 { font-size: 0.95rem; }
   .page--compact .brand__mark { width: 18px; height: 18px; }
   .page--compact .clock { font-size: 1rem; }
-  .page--compact .grid { grid-template-columns: 1fr 1fr 1.05fr 1.15fr; grid-template-rows: 1fr; gap: 8px; }
+  .page--compact .grid { grid-template-columns: 1fr 0.9fr 1fr 1.05fr 1fr; grid-template-rows: 1fr; gap: 6px; }
   .page--compact .card:nth-child(1) { grid-column: 1; grid-row: 1; }
   .page--compact .card:nth-child(2) { grid-column: 2; grid-row: 1; }
   .page--compact .card:nth-child(3) { grid-column: 3; grid-row: 1; }
   .page--compact .card:nth-child(4) { grid-column: 4; grid-row: 1; }
+  .page--compact .card:nth-child(5) { grid-column: 5; grid-row: 1; }
+  .page--compact .big__value { font-size: 1.35rem; }
+  .page--compact .card { padding: 8px 10px; }
   .page--compact .big__value { font-size: 1.55rem; }
   .page--compact .devices li { padding: 4px 0; }
   .page--compact .devices__name { font-size: 0.8rem; }
@@ -199,4 +223,15 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
   .page--compact .pvec .meter { margin-top: 4px; }
   .page--compact .chips { grid-template-columns: 1fr; gap: 0; }
   .page--compact .chips li { padding: 3px 0; font-size: 0.78rem; }
+}
+
+/* ---------- size-aware card internals (kept last so they win) ---------- */
+@container (max-width: 960px) {
+  .pve { grid-template-columns: 1fr; gap: 16px; }
+}
+@container (max-width: 640px) {
+  .pvec { grid-template-columns: 1fr; gap: 6px; }
+}
+@container (min-width: 300px) and (max-width: 640px) {
+  .pvec .chips { grid-template-columns: 1fr 1fr; }
 }

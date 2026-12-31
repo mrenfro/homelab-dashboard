@@ -52,4 +52,29 @@ export const config = {
     list: parseDevices(env.DEVICES),
     intervalMs: int(env.DEVICES_INTERVAL_MS, 15000),
   },
+
+  // Is the internet itself reachable (not just the WAN link)? Pings public DNS servers.
+  reach: {
+    targets: list(env.INTERNET_CHECK_HOSTS || '1.1.1.1, 8.8.8.8'),
+    intervalMs: int(env.INTERNET_CHECK_INTERVAL_MS, 15000),
+  },
+
+  homeassistant: {
+    url: (env.HA_URL || '').replace(/\/+$/, ''), // http://192.168.0.130:8123
+    token: env.HA_TOKEN || '', // long-lived access token
+    entities: list(env.HA_ENTITIES), // blank = TVs + washer/dryer automatically
+    intervalMs: int(env.HA_INTERVAL_MS, 10000),
+  },
+
+  alerts: {
+    ntfyServer: (env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/+$/, ''),
+    ntfyTopic: env.NTFY_TOPIC || '', // blank = alerts off
+    ntfyToken: env.NTFY_TOKEN || '', // only for a self-hosted server with auth
+    devices: bool(env.ALERT_DEVICES, true),
+    laundry: list(env.ALERT_DONE_ENTITIES), // HA entities to announce when finished
+  },
 };
+
+function list(raw) {
+  return (raw || '').split(',').map((s) => s.trim()).filter(Boolean);
+}

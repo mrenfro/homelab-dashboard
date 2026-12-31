@@ -42,6 +42,8 @@ export function createDemoCollectors() {
         name: 'ER605', model: 'TP-Link Omada ER605', uptime: Math.floor((Date.now() - started) / 1000) + 86400 * 12,
         wan: { name: 'WAN1', index: 1, up: true, rxBps: r, txBps: t },
         history: { rx: [...rx], tx: [...tx] },
+        clients: 23,
+        clientList: [],
         interfaces: [{ index: 1, name: 'WAN1', up: true }, { index: 2, name: 'LAN1', up: true }],
       };
     },
@@ -70,5 +72,28 @@ export function createDemoCollectors() {
     },
   };
 
-  return [proxmox, router, ups, devices];
+  const reach = {
+    key: 'reach', title: 'Internet check', configured: true, intervalMs: 3000, hidden: true,
+    async poll() { return { up: true, latencyMs: +jitter(14, 3).toFixed(1), downSince: null, targets: ['1.1.1.1', '8.8.8.8'] }; },
+  };
+
+  const washerStart = Date.now();
+  const homeassistant = {
+    key: 'homeassistant', title: 'Home', configured: true, intervalMs: 3000,
+    async poll() {
+      const left = Math.max(0, 38 - Math.floor((Date.now() - washerStart) / 60000));
+      const row = (id, name, kind, state, label, detail, active) => ({ id, name, kind, state, label, detail, active, changed: null });
+      return {
+        entities: [
+          row('media_player.living_room_tv', 'Living Room TV', 'tv', 'playing', 'Playing', 'Netflix', true),
+          row('media_player.bedroom_tv', 'Bedroom TV', 'tv', 'off', 'Off', '', false),
+          row('sensor.washer_run_state', 'Washer', 'laundry', 'running', 'Running', '', true),
+          row('sensor.washer_remaining_time', 'Washer remaining', 'laundry', String(left), `${left} min`, '', left > 0),
+          row('sensor.dryer_run_state', 'Dryer', 'laundry', 'end', 'Done', '', false),
+        ],
+      };
+    },
+  };
+
+  return [proxmox, router, reach, ups, devices, homeassistant];
 }

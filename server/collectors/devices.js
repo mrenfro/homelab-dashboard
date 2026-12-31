@@ -19,7 +19,7 @@ export function createDevices(cfg) {
   return { key: 'devices', title: 'Network devices', configured, intervalMs: cfg.intervalMs, poll };
 }
 
-function ping(host) {
+export function ping(host) {
   return new Promise((resolve, reject) => {
     execFile('ping', ['-c', '1', '-W', '2', host], { timeout: 4000 }, (err, stdout) => {
       if (err?.code === 'ENOENT') return reject(new Error('ping is not installed (sudo apt-get install iputils-ping)'));

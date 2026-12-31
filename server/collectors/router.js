@@ -13,7 +13,11 @@ const OID = {
   ifName: '1.3.6.1.2.1.31.1.1.1.1',
   ifHCInOctets: '1.3.6.1.2.1.31.1.1.1.6',
   ifHCOutOctets: '1.3.6.1.2.1.31.1.1.1.10',
+  // ARP table: every device the router has seen recently (wired and Wi-Fi)
+  arpPhys: '1.3.6.1.2.1.4.22.1.2',
+  arpType: '1.3.6.1.2.1.4.22.1.4',
 };
+const CLIENTS_EVERY_MS = 30000;
 
 export function createRouter(cfg) {
   const configured = Boolean(cfg.host);
@@ -23,6 +27,7 @@ export function createRouter(cfg) {
   let rate = { rx: null, tx: null };
   const STALE_MS = 45000;
   const hist = { rx: [], tx: [] };
+  let clients = { at: 0, count: null, list: [] };
 
   function session() {
     return snmp.createSession(cfg.host, cfg.community, { version: snmp.Version2c, timeout: 3000, retries: 1 });
@@ -52,6 +57,33 @@ export function createRouter(cfg) {
         () => resolve(out), // a missing table just comes back empty
       );
     });
+  }
+
+  // like walk(), but keeps the whole index (ARP rows are indexed by ifIndex.a.b.c.d)
+  function walkFull(s, oid) {
+    return new Promise((resolve) => {
+      const out = new Map();
+      s.subtree(oid, 50, (vbs) => {
+        for (const vb of vbs) if (!snmp.isVarbindError(vb)) out.set(vb.oid.slice(oid.length + 1), vb.value);
+      }, () => resolve(out));
+    });
+  }
+
+  async function readClients(s, wanIndex) {
+    const [phys, type] = await Promise.all([walkFull(s, OID.arpPhys), walkFull(s, OID.arpType)]);
+    if (phys.size === 0) return { count: null, list: [] }; // router doesn't publish its ARP table
+    const seen = new Map();
+    for (const [idx, mac] of phys) {
+      const parts = idx.split('.');
+      const ifIndex = Number(parts[0]);
+      const ip = parts.slice(1).join('.');
+      if (ifIndex === wanIndex || type.get(idx) === 2) continue; // skip the WAN side and invalid entries
+      const m = Buffer.isBuffer(mac) ? [...mac].map((b) => b.toString(16).padStart(2, '0')).join(':') : String(mac);
+      if (!m || /^(00:){5}00$|^(ff:){5}ff$/i.test(m)) continue;
+      seen.set(ip, m);
+    }
+    const list = [...seen].map(([ip, mac]) => ({ ip, mac })).sort((a, b) => ipNum(a.ip) - ipNum(b.ip));
+    return { count: list.length, list };
   }
 
   async function poll() {
@@ -102,12 +134,22 @@ export function createRouter(cfg) {
       const rxBps = rate.rx;
       const txBps = rate.tx;
 
+      if (now - clients.at > CLIENTS_EVERY_MS) {
+        try {
+          clients = { at: now, ...(await readClients(s, wan?.index)) };
+        } catch {
+          clients.at = now;
+        }
+      }
+
       return {
         name: text(name),
         model: text(descr),
         uptime: uptimeTicks == null ? null : Math.floor(Number(uptimeTicks) / 100),
         wan: wan ? { name: wan.name, index: wan.index, up: wan.up, rxBps, txBps } : null,
         history: { rx: [...hist.rx], tx: [...hist.tx] },
+        clients: clients.count,
+        clientList: clients.list,
         interfaces: interfaces.map(({ index, name: n, up }) => ({ index, name: n, up })),
       };
     } finally {
@@ -132,6 +174,8 @@ function pickWan(ifs, want) {
   // fall back to the busiest interface that is up
   return [...real].filter((i) => i.up).sort((a, b) => (b.rx + b.tx > a.rx + a.tx ? 1 : -1))[0] || null;
 }
+
+const ipNum = (ip) => ip.split('.').reduce((n, o) => n * 256 + Number(o), 0);
 
 function push(arr, v) {
   arr.push(Math.round(v));
