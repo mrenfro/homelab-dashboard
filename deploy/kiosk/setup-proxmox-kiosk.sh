@@ -51,8 +51,15 @@ if [[ ! "$URL" =~ ^https?:// ]] || [[ ! "$ROTATE" =~ ^[0-3]$ ]]; then
 fi
 
 echo "==> Installing cage and Chromium"
-apt-get update -y >/dev/null
-apt-get install -y --no-install-recommends cage chromium fonts-dejavu-core curl dbus-user-session >/dev/null
+if ! apt-get update -y >/dev/null 2>&1; then
+  echo "    Note: some package sources failed (usually the Proxmox enterprise repo without a"
+  echo "    subscription). Continuing with the Debian sources, which have what's needed."
+fi
+if ! apt-get install -y --no-install-recommends cage chromium fonts-dejavu-core curl dbus-user-session >/dev/null; then
+  echo "Couldn't install cage/chromium. In the Proxmox web UI go to your node > Updates >" >&2
+  echo "Repositories, disable the enterprise entries, add 'No-Subscription', then run this again." >&2
+  exit 1
+fi
 
 echo "==> Creating user '$KIOSK_USER'"
 if ! id -u "$KIOSK_USER" >/dev/null 2>&1; then
