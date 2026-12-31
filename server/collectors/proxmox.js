@@ -8,18 +8,27 @@ export function createProxmox(cfg) {
   const history = new Map(); // node -> cpu % samples
 
   async function api(path) {
-    const res = await fetch(`${cfg.url}/api2/json${path}`, {
-      dispatcher,
-      headers: { Authorization: `PVEAPIToken=${cfg.tokenId}=${cfg.tokenSecret}` },
-      signal: AbortSignal.timeout(9000),
-    });
-    if (res.status === 401) throw new Error('Proxmox rejected the API token (401)');
+    let res;
+    try {
+      res = await fetch(`${cfg.url}/api2/json${path}`, {
+        dispatcher,
+        headers: { Authorization: `PVEAPIToken=${cfg.tokenId}=${cfg.tokenSecret}` },
+        signal: AbortSignal.timeout(9000),
+      });
+    } catch (err) {
+      throw new Error(explain(err, cfg.url));
+    }
+    if (res.status === 401) throw new Error('Proxmox rejected the API token (401). Check PROXMOX_TOKEN_ID and PROXMOX_TOKEN_SECRET.');
+    if (res.status === 403) throw new Error('The token has no permission (403). Add PVEAuditor on "/" for the token.');
     if (!res.ok) throw new Error(`Proxmox API ${res.status} ${res.statusText}`);
     return (await res.json()).data;
   }
 
   async function poll() {
     const resources = await api('/cluster/resources');
+    if (!resources.some((r) => r.type === 'node')) {
+      throw new Error('Connected, but the token can\'t see anything. Add PVEAuditor on "/" for the token (Datacenter > Permissions > Add > API Token Permission).');
+    }
     const nodes = resources
       .filter((r) => r.type === 'node')
       .map((n) => {
@@ -70,3 +79,16 @@ export function createProxmox(cfg) {
 }
 
 const round = (n, d = 0) => Math.round(n * 10 ** d) / 10 ** d;
+
+// turn undici's generic "fetch failed" into something actionable
+function explain(err, url) {
+  const c = err?.cause || {};
+  const code = c.code || err?.code || '';
+  if (err?.name === 'TimeoutError' || /TIMEOUT|ETIMEDOUT/.test(code)) return `No answer from ${url} (timed out). Check the address and that port 8006 is reachable.`;
+  if (code === 'ECONNREFUSED') return `Nothing is listening at ${url}. Check the IP and port (Proxmox uses 8006).`;
+  if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return `Can't reach ${url} from the dashboard VM.`;
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `Can't resolve the host in ${url}. Try the IP address.`;
+  if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ALTNAME/.test(code)) return `Proxmox's certificate isn't trusted (${code}). Set PROXMOX_INSECURE_TLS=true.`;
+  if (code === 'EPROTO' || /wrong version number|packet length/i.test(c.message || '')) return `TLS failed for ${url}. Proxmox needs https:// (not http://).`;
+  return `${err?.message || err}${code || c.message ? `: ${code || c.message}` : ''}`;
+}
