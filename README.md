@@ -72,6 +72,16 @@ Then set `NUT_HOST` to that machine's IP and `NUT_UPS_NAME=ups`.
 
 **Devices** – `DEVICES=Switch=192.168.0.2, Wi-Fi AP=192.168.0.3, NAS=192.168.0.20`
 
+## Servers card (CPU, memory, disk)
+
+Shows CPU, memory and every disk (system disk plus data mounts under /srv, /mnt, /media, such as a NAS share)
+for any Linux machine running node_exporter:
+
+1. On the machine: `sudo apt install -y prometheus-node-exporter` (serves http://<ip>:9100/metrics)
+2. On the dashboard VM, add it to `SERVERS` in `.env`, e.g. `SERVERS=Media Server=192.168.0.115`, then restart.
+
+A phone alert goes out when a disk passes `ALERT_DISK_PERCENT` (default 90%).
+
 ## Showing it on the rack screen (Proxmox host HDMI)
 
 The touchscreen is plugged into the Proxmox host, which has no desktop. This script adds a

@@ -53,6 +53,12 @@ export const config = {
     intervalMs: int(env.DEVICES_INTERVAL_MS, 15000),
   },
 
+  // Linux machines running node_exporter: SERVERS="Media Server=192.168.0.115"
+  servers: {
+    list: parseDevices(env.SERVERS),
+    intervalMs: int(env.SERVERS_INTERVAL_MS, 10000),
+  },
+
   // Is the internet itself reachable (not just the WAN link)? Pings public DNS servers.
   reach: {
     targets: list(env.INTERNET_CHECK_HOSTS || '1.1.1.1, 8.8.8.8'),
@@ -72,6 +78,7 @@ export const config = {
     ntfyToken: env.NTFY_TOKEN || '', // only for a self-hosted server with auth
     devices: bool(env.ALERT_DEVICES, true),
     laundry: list(env.ALERT_DONE_ENTITIES), // HA entities to announce when finished
+    diskPct: int(env.ALERT_DISK_PERCENT, 90), // warn when a server disk is this full (0 = off)
   },
 };
 

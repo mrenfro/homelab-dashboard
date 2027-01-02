@@ -95,5 +95,20 @@ export function createDemoCollectors() {
     },
   };
 
-  return [proxmox, router, reach, ups, devices, homeassistant];
+  const servers = {
+    key: 'servers', title: 'Servers', configured: true, intervalMs: 3000,
+    async poll() {
+      const up = Math.floor((Date.now() - started) / 1000);
+      return {
+        servers: [
+          { name: 'Media Server', host: '192.168.0.115', ok: true, hostname: 'mediaserver', cores: 6, cpu: jitter(7, 5), load1: 0.4, memTotal: 15.5 * GB, memUsed: jitter(2.9, 0.3) * GB, uptime: up,
+            disks: [{ mount: '/', label: 'System disk', network: false, total: 228 * GB, used: 41 * GB }, { mount: '/srv/media', label: '/srv/media', network: true, total: 3600 * GB, used: 1290 * GB }] },
+          { name: 'Web server', host: '192.168.0.11', ok: true, hostname: 'web', cores: 4, cpu: jitter(3, 2), load1: 0.1, memTotal: 7.6 * GB, memUsed: jitter(2.1, 0.2) * GB, uptime: up - 3600 * 30,
+            disks: [{ mount: '/', label: 'System disk', network: false, total: 117 * GB, used: 96 * GB }] },
+        ],
+      };
+    },
+  };
+
+  return [proxmox, router, reach, ups, devices, homeassistant, servers];
 }

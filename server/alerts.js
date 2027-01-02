@@ -128,6 +128,18 @@ export function createAlerts(cfg, { log = console } = {}) {
         (d) => notify({ title: 'Proxmox is back', message: `Responding again after ${dur(d)}.`, tags: ['white_check_mark'] }));
     }
 
+    // A server disk filling up (and recovering)
+    if (cfg.diskPct > 0) {
+      for (const srv of state.servers?.data?.servers || []) {
+        for (const d of srv.disks || []) {
+          const p = d.total ? Math.round((d.used / d.total) * 100) : 0;
+          track(`disk:${srv.host}:${d.mount}`, state.servers.updatedAt, p >= cfg.diskPct,
+            () => notify({ title: `${srv.name} disk almost full`, message: `${d.label} is ${p}% full (${gb(d.total - d.used)} free).`, priority: 4, tags: ['floppy_disk', 'warning'] }),
+            () => notify({ title: `${srv.name} disk OK again`, message: `${d.label} is back under ${cfg.diskPct}% (${p}% used).`, priority: 2, tags: ['white_check_mark'] }));
+        }
+      }
+    }
+
     // Washer/dryer finished: an entity listed in ALERT_DONE_ENTITIES goes from active to idle
     for (const row of state.homeassistant?.data?.entities || []) {
       if (!cfg.laundry.includes(row.id)) continue;
@@ -161,4 +173,5 @@ function dur(ms) {
   return `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
+const gb = (b) => `${(b / 1024 ** 3).toFixed(b >= 100 * 1024 ** 3 ? 0 : 1)} GB`;
 const clock = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });

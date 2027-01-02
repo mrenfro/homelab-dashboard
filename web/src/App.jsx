@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Card, Meter, Sparkline, Big, Pill, Env } from './ui.jsx';
-import { bytes, bits, duration, ago, pct } from './format.js';
+import { bytes, bits, duration, ago, pct, level } from './format.js';
 
 const POLL_MS = 3000;
 
@@ -19,6 +19,7 @@ const Icon = {
   tv: <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2" /><path d="M8 21h8M12 17v4" /></svg>,
   laundry: <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2" /><circle cx="12" cy="13" r="4.5" /><path d="M8 6.5h.01M11 6.5h.01" /></svg>,
   other: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /></svg>,
+  box: <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M7 6h.01M7 12h.01M7 18h.01" /></svg>,
 };
 
 function useStatus() {
@@ -76,7 +77,7 @@ function useClock() {
 function issues(s) {
   if (!s) return [];
   const out = [];
-  for (const key of ['router', 'ups', 'proxmox', 'devices', 'homeassistant']) {
+  for (const key of ['router', 'ups', 'proxmox', 'devices', 'homeassistant', 'servers']) {
     const sec = s[key];
     if (sec?.configured && sec.error) out.push(`${sec.title}: no data`);
   }
@@ -86,6 +87,10 @@ function issues(s) {
   if (s.ups?.data?.lowBattery) out.push('UPS battery low');
   for (const d of s.devices?.data?.devices || []) if (!d.up) out.push(`${d.name} offline`);
   for (const n of s.proxmox?.data?.nodes || []) if (!n.online) out.push(`${n.name} offline`);
+  for (const sv of s.servers?.data?.servers || []) {
+    if (!sv.ok) { out.push(`${sv.name}: no stats`); continue; }
+    for (const d of sv.disks || []) if (pct(d.used, d.total) >= 90) out.push(`${sv.name} disk ${Math.round(pct(d.used, d.total))}% full`);
+  }
   return out;
 }
 
@@ -117,7 +122,10 @@ export default function App() {
 
       <main className="grid">
         <RouterCard s={status?.router} reach={status?.reach} />
-        <UpsCard s={status?.ups} />
+        <div className="stack">
+          <UpsCard s={status?.ups} />
+          <ServersCard s={status?.servers} compact={compact} />
+        </div>
         <DevicesCard s={status?.devices} now={now} />
         <ProxmoxCard s={status?.proxmox} compact={compact} />
         <HomeCard s={status?.homeassistant} />
@@ -188,6 +196,65 @@ function UpsCard({ s }) {
             </div>
             <Meter label="Load" value={d.load} detail={watts != null ? `≈ ${watts} W of ${d.nominalWatts} W` : null} />
             {d.inputVoltage != null && <div className="muted small num">Input {d.inputVoltage} V</div>}
+          </div>
+        ),
+      }}
+    </Card>
+  );
+}
+
+function ServersCard({ s, compact }) {
+  const list = s?.data?.servers || [];
+  const ok = list.filter((x) => x.ok).length;
+  const num = (v) => (v == null ? '–' : `${Math.round(v)}%`);
+  const tone = (v) => (v == null ? '' : ` t-${level(v)}`);
+  return (
+    <Card title="Servers" icon={Icon.box} section={s} meta={list.length ? `${ok}/${list.length} reporting` : null}>
+      {{
+        unset: <>Install node_exporter on each machine and list them in <Env>SERVERS</Env>, like <Env>Media Server=192.168.0.115</Env>.</>,
+        body: compact ? (
+          <table className="srvmini">
+            <thead><tr><th /><th className="r">CPU</th><th className="r">RAM</th><th className="r">Disk</th></tr></thead>
+            <tbody>
+              {list.map((x) => {
+                const ram = x.ok ? pct(x.memUsed, x.memTotal) : null;
+                const disk = x.ok && x.disks.length ? Math.max(...x.disks.map((d) => pct(d.used, d.total))) : null;
+                return (
+                  <tr key={x.host}>
+                    <td><span className={`dot dot--${x.ok ? 'ok' : 'bad'}`} /> {x.name}</td>
+                    {x.ok ? (
+                      <>
+                        <td className={`r num${tone(x.cpu)}`}>{num(x.cpu)}</td>
+                        <td className={`r num${tone(ram)}`}>{num(ram)}</td>
+                        <td className={`r num${tone(disk)}`}>{num(disk)}</td>
+                      </>
+                    ) : <td colSpan={3} className="r muted">no stats</td>}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <div className="srv">
+            {list.map((x) => (
+              <div className="srv__one" key={x.host}>
+                <div className="node__head">
+                  <strong>{x.name}<small className="muted num">{x.host}</small></strong>
+                  {x.ok ? <Pill tone="ok">Up {duration(x.uptime)}</Pill> : <Pill tone="bad">No stats</Pill>}
+                </div>
+                {x.ok ? (
+                  <>
+                    <Meter label={`CPU${x.cores ? ` · ${x.cores} cores` : ''}`} value={x.cpu ?? 0} detail={x.cpu == null ? 'measuring…' : null} />
+                    <Meter label="Memory" value={pct(x.memUsed, x.memTotal)} detail={`${bytes(x.memUsed)} / ${bytes(x.memTotal)} · ${bytes(x.memTotal - x.memUsed)} free`} />
+                    {x.disks.map((d) => (
+                      <Meter key={d.mount} label={d.network ? `${d.label} (network)` : d.label} value={pct(d.used, d.total)} detail={`${bytes(d.total - d.used)} free of ${bytes(d.total)}`} />
+                    ))}
+                  </>
+                ) : (
+                  <div className="notice notice--bad">{x.error}</div>
+                )}
+              </div>
+            ))}
           </div>
         ),
       }}

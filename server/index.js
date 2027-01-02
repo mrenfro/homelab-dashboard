@@ -10,6 +10,7 @@ import { createUps } from './collectors/ups.js';
 import { createDevices } from './collectors/devices.js';
 import { createReach } from './collectors/reach.js';
 import { createHomeAssistant } from './collectors/homeassistant.js';
+import { createServers } from './collectors/servers.js';
 import { createDemoCollectors } from './collectors/demo.js';
 import { createAlerts } from './alerts.js';
 
@@ -31,6 +32,7 @@ const collectors = config.demo
       createUps(config.ups),
       createDevices(config.devices),
       createHomeAssistant(config.homeassistant),
+      createServers(config.servers),
     ];
 
 const alerts = createAlerts(config.demo ? { ...config.alerts, ntfyTopic: '' } : config.alerts);
